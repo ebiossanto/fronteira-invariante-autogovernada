@@ -1,4 +1,8 @@
 name = "MutaCoreP0"
 version = "0.1.0"
-defaultTargets := #[`MutaCoreP0]
-lean_lib MutaCoreP0
+
+default_targets = ["MutaCoreP0"]
+
+[[library]]
+name = "MutaCoreP0"
+path = "MutaCoreP0/MutaCoreP0.lean"

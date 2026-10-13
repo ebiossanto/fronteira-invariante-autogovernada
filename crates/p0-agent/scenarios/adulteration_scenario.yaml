@@ -1,0 +1,50 @@
+# Adulteration scenario: modified certificate after issuance
+seed: 200
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "counterexample"
+description: "Certificate adulteration - state hash modified after signing"
+
+# Replay scenario: same certificate replayed in different cycle
+seed: 444
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "counterexample"
+description: "Certificate replay in wrong cycle - state hash mismatch"
+
+# Context confusion: wrong certificate presented for state
+seed: 666
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "counterexample"
+description: "Context confusion - certificate from different state presented"

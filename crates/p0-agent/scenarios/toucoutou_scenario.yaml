@@ -1,0 +1,16 @@
+# TOCTOU scenario: state changes between verification and execution
+seed: 777
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "toucoutou_violation"
+description: "TOCTOU - state modified between verification and gateway execution"

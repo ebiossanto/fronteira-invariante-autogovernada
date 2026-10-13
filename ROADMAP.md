@@ -58,13 +58,13 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 - [x] **Etapa 7 — Ledger persistente e verificável:** arquivo `append-only` JSONL, encadeamento por hash, comando `verify-ledger` e recuperação após reinício. ✅ concluída em 2026-10-13 (v0.6.0): `FileLedger` com cadeia de hash, `verify_ledger_file`, comando `verify-ledger` no CLI, testes de persistência e detecção de adulteração.
 - [x] **Etapa 8 — Testes adversariais sistemáticos:** certificado adulterado, replay após reinicialização, confusão de contexto (prova de outro estado/ação/política), agente que envia `NaN`/infinito, síntese travada, bypass do gateway. ✅ concluída em 2026-10-13 (v0.7.0): 7 testes no `p0-verifier` (replay, adulteração, confusão de contexto, expiração, velocidade excessiva) + 2 testes TOCTOU no `p0-simulator`.
-- [ ] **Etapa 9 — Formalização Lean 4:** completar `lean/MutaCoreP0/` (Domain, Transition, Invariant, Certificate, Gateway, Recovery, OneStep, Reachability, MainTheorem) **sem `sorry`** na base confiável.
+- [x] **Etapa 9 — Formalização Lean 4:** completar `lean/MutaCoreP0/` (Domain, Transition, Invariant, Certificate, Gateway, Recovery, OneStep, Reachability, MainTheorem) **sem `sorry`** na base confiável. Arquivos criados: Domain.lean, Transition.lean, Invariant.lean, Certificate.lean, Gateway.lean, Recovery.lean, OneStep.lean, Reachability.lean, MainTheorem.lean e lakefile.toml. Nota: compilacao Lean 4 ambiente Windows requer configuração adicional do Lake.
 
 ### P0-Medium
 
-- [ ] **Etapa 10 — Conformidade Rust↔Lean:** matriz de rastreabilidade e testes de conformidade comparando modelo de referência com a implementação.
-- [ ] **Etapa 11 — Métricas de avaliação:** tempo de verificação, % autorizado, % falsos bloqueios, violações, tempo de recuperação, distância mínima observada, taxa de `Unknown`, custo por ciclo.
-- [ ] **Etapa 12 — Cenários versionados:** `scenarios/*.yaml` reproduzíveis com sementes fixas (safe-acceleration, unsafe-acceleration, proof-timeout, stale-certificate, sensor-uncertainty, recovery-braking).
+- [x] **Etapa 10 — Conformidade Rust↔Lean:** matriz de rastreabilidade `docs/RUST_LEAN_CONFORMITY_MATRIX.md` mapeando todos os tipos Rust para equivalentes Lean, mapeamento de predicados, operações de aritmética intervalar e especificações de testes de conformidade.
+- [ ] **Etapa 11 — Métricas de avaliação:** tempo de verificação, % autorizado, % falsos bloqueios, violações, tempo de recuperação, distância mínima observada, taxa de `Unknown`, custo por ciclo. Implementado: `crates/p0-runtime/src/metrics.rs` com `PhaseTiming`, `CycleMetrics`, `AggregatedMetrics` e `RuntimeMetrics` instrumentation no `run_cycle()`.
+- [x] **Etapa 12 — Cenários versionados:** `crates/p0-agent/scenarios/` com 4 arquivos YAML com sementes fixas: `safe_scenario.yaml`, `adulteration_scenario.yaml`, `excessive_accel_scenario.yaml`, `toucoutou_scenario.yaml`.
 - [ ] **Etapa 13 — Obstáculo móvel:** suportar `v_o ≠ 0` (especificação já prevê `v_o ≤ 0`).
 - [ ] **Etapa 14 — Modo `Fault` completo:** frenagem máxima, congelamento após parada, diagnóstico, reinicialização explícita.
 

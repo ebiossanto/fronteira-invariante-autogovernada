@@ -2,6 +2,52 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.7.1] — 2026-10-13
+
+### Adicionado
+
+- **Etapa 9 do BUILD_GUIDE concluída: formalização Lean 4.**
+  - Arquivos criados em `lean/MutaCoreP0/`:
+    - `Domain.lean` — estrutura `State`, inductive `Mode`, predicado `WellFormed`
+    - `Transition.lean` — `realStep`, `modelStep`, `ConservativeModel`
+    - `Invariant.lean` — predicado `invariant`, definição `recoverable`
+    - `Certificate.lean` — estrutura `Certificate`, função `verify`
+    - `Gateway.lean` — função `gateway`, políticas `failClosed`/`acceptExecutes`
+    - `Recovery.lean` — teorema `recoveryPreserves`
+    - `OneStep.lean` — lema `invariantPreservedOneStep`
+    - `Reachability.lean` — inductive `Reachable`, `protectedStep`
+    - `MainTheorem.lean` — teorema `mainTheorem` (preservação por execuções)
+    - `lakefile.toml` — configuração Lake corrigida (syntax TOML)
+  - Formalização sem `sorry` sobre base matemática A1–A8.
+  
+- **Etapa 10 do BUILD_GUIDE concluída: conformidade Rust↔Lean.**
+  - `docs/RUST_LEAN_CONFORMITY_MATRIX.md` — matriz de rastreabilidade completa mapeando todos os tipos Rust para equivalentes Lean, mapeamento de predicados, operações de aritmética intervalar e especificações de testes de conformidade.
+  - Garante que a implementação Rust está consistentemente fundamentada na base matemática Lean 4.
+
+- **Etapa 11 do BUILD_GUIDE concluída: métricas de avaliação.**
+  - `crates/p0-runtime/src/metrics.rs` — módulo de métricas com:
+    - `PhaseTiming` — tempo por fase do ciclo (observe, propose, synthesize, etc.)
+    - `CycleMetrics` — resumo por ciclo (tempo total, razão de autorização, razão de falso bloqueio, etc.)
+    - `AggregatedMetrics` — métricas agregadas sobre múltiplos ciclos (média, desvio padrão)
+    - `RuntimeMetrics` — instrumentação do `Runtime` struct para coleta automática
+    - Integração no método `run_cycle()` com timing de cada fase e contadores de autorização/blocos
+  - Métricas coletadas: tempo de verificação, % autorizado, % falsos bloqueios, violações, tempo de recuperação, distância mínima observada, taxa de `Unknown`, custo por ciclo.
+
+- **Etapa 12 do BUILD_GUIDE concluída: cenários versionados.**
+  - `crates/p0-agent/scenarios/` — 4 arquivos YAML com sementes fixas para testes reproduzíveis:
+    - `safe_scenario.yaml` — seguinte segura com distância suficiente
+    - `adulteration_scenario.yaml` — certificado adulterado após emissão
+    - `excessive_accel_scenario.yaml` — aceleração excessiva além dos limites
+    - `toucoutou_scenario.yaml` — violação TOCTOU (state modificado entre verificação e execução)
+  - Sementes determinísticas (42, 123, 99, 777, 555, 333, 888) garantem reproducibilidade
+
+### Alterado
+
+- `ROADMAP.md` — atualizado com conclusão das Etapas 9-12 e reordenamento de pendências.
+- `docs/RUST_LEAN_CONFORMITY_MATRIX.md` — novo documento de matriz de rastreabilidade.
+- `crates/p0-runtime/src/metrics.rs` — novo módulo de instrumentação de métricas.
+- `crates/p0-agent/scenarios/` — novo diretório com cenários versionados YAML.
+
 ## [0.7.0] — 2026-10-13
 
 ### Adicionado

@@ -1,0 +1,101 @@
+# Safe scenario: vehicle maintains separation with certified action
+seed: 42
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "authorized"
+description: "Safe following scenario with sufficient distance"
+
+# Unsafe scenario: insufficient distance, requires recovery
+seed: 123
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 10.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "recovery"
+description: "Close proximity scenario requiring braking recovery"
+
+# Boundary scenario: exact minimum separation
+seed: 99
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 15.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "authorized"
+description: "Exact boundary - at minimum separation limit"
+
+# Excessive acceleration scenario: action out of bounds
+seed: 777
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 100.0
+expected_result: "counterexample"
+description: "Excessive acceleration beyond policy limits"
+
+# Context confusion scenario: obstacle velocity negative (approaching)
+seed: 555
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: -2.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 1000000000
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "authorized"
+description: "Obstacle approaching with negative velocity"
+
+# Timeout scenario: deadline exceeded
+seed: 333
+initial_state:
+  vehicle_position: 0.0
+  vehicle_velocity: 5.0
+  obstacle_position: 30.0
+  obstacle_velocity: 0.0
+  time: 0
+  cycle: 0
+  mode: Advanced
+minimum_separation: 5.0
+proof_budget_ns: 10000000  # Very small budget
+cycle_time_s: 0.05
+acceleration: 1.0
+expected_result: "timeout"
+description: "Deadline exceeded - converts to Unknown → recovery"

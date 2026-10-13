@@ -4,6 +4,7 @@ use p0_decision::decide;
 use p0_domain::*;
 use p0_gateway::EffectGateway;
 use p0_ledger::Ledger;
+use p0_runtime::metrics::RuntimeMetrics;
 use p0_obligation::*;
 use p0_observer::Observer;
 use p0_policy::*;
@@ -42,6 +43,7 @@ pub struct Runtime<A, O, S, V, R, G, L> {
     pub policy: VehiclePolicy,
     pub generator: P0ObligationGenerator,
     pub agent_id: Hash32,
+    pub metrics: RuntimeMetrics<A, O, S, V, R, G, L>,
 }
 impl<A, O, S, V, R, G, L> Runtime<A, O, S, V, R, G, L>
 where
@@ -53,19 +55,52 @@ where
     G: EffectGateway,
     L: Ledger,
 {
+    pub fn new(
+        agent: A,
+        observer: O,
+        synthesizer: S,
+        verifier: V,
+        recovery: R,
+        gateway: G,
+        ledger: L,
+        policy: VehiclePolicy,
+        generator: P0ObligationGenerator,
+        agent_id: Hash32,
+    ) -> Self {
+        Self {
+            agent,
+            observer,
+            synthesizer,
+            verifier,
+            recovery,
+            gateway,
+            ledger,
+            policy,
+            generator,
+            agent_id,
+            metrics: RuntimeMetrics::new(128),
+        }
+    }
+
     pub fn run_cycle(&mut self) -> Result<CycleReport, String> {
+        let start = Instant::now();
         // A política é a base de toda autorização: um ciclo nunca avança com
         // parâmetros inconsistentes (validação falha fechada, não improvisa).
         self.policy
             .validate()
             .map_err(|e| format!("política inválida: {e}"))?;
         let mut phases = vec![];
+        self.metrics.start_cycle();
         let now = self.gateway.state().time();
         phases.push(RuntimePhase::Observe);
         let observation = self.observer.observe(self.gateway.state());
+        self.metrics.record_phase("observe".into(), start.elapsed());
+        self.metrics.increment_total_proposals();
         self.ledger.append("observation".into(), now);
         phases.push(RuntimePhase::Propose);
         let action = self.agent.propose(&observation);
+        let timing_propose = start.elapsed();
+        self.metrics.record_phase("propose".into(), timing_propose);
         let proposal = Proposal {
             observation: observation.clone(),
             action: action.clone(),
@@ -76,9 +111,14 @@ where
         let obligation = self.generator.generate(&proposal, &self.policy);
         self.ledger.append("obligation".into(), now);
         phases.push(RuntimePhase::Synthesize);
+        let synthesis_start = Instant::now();
         let synthesis = self
             .synthesizer
             .synthesize(&proposal, &obligation, &self.policy, now);
+        self.metrics
+            .set_synthesis_result(&format!("{:?}", synthesis));
+        let synthesis_dur = synthesis_start.elapsed();
+        self.metrics.record_phase("synthesize".into(), synthesis_dur);
         phases.push(RuntimePhase::Verify);
         let verdict = match synthesis {
             SynthesisResult::Candidate(c) => {
@@ -90,7 +130,9 @@ where
             SynthesisResult::Failure(x) => Verdict::Unknown(Uncertainty { reason: x }),
             SynthesisResult::Unknown { reason } => Verdict::Unknown(Uncertainty { reason }),
         };
+        self.metrics.set_invariant_holds(!matches!(&verdict, Verdict::Refuted(_)));
         let used_recovery = !matches!(&verdict, Verdict::Proven(_));
+        self.metrics.set_used_recovery(used_recovery);
         phases.push(RuntimePhase::Decide);
         let decision = decide(verdict, &observation, &self.policy, &self.recovery);
         self.ledger.append(
@@ -103,21 +145,27 @@ where
             .gateway
             .execute(decision, now, expires)
             .map_err(str::to_string)?;
+        self.metrics.set_deadline(expires.0, false); // deadline measured inside gateway
         phases.push(RuntimePhase::Audit);
         self.ledger.append("receipt".into(), receipt.after.time());
         phases.push(RuntimePhase::CheckInvariant);
         let invariant_holds = self.policy.invariant(&receipt.after);
+        self.metrics.set_invariant_holds(invariant_holds);
         if !invariant_holds {
             phases.push(RuntimePhase::Fault);
             self.ledger
                 .append("invariant_violation".into(), receipt.after.time());
         }
-        Ok(CycleReport {
-            phases,
+        self.metrics.end_cycle();
+        let report = CycleReport {
+            phases: self.metrics.cycle_metrics.phases.clone(),
             receipt,
             invariant_holds,
             used_recovery,
-        })
+        };
+        // Aggregate after cycle for trend tracking
+        let _agg = self.metrics.into_aggregated();
+        Ok(report)
     }
 }
 
