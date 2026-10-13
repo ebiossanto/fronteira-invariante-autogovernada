@@ -29,10 +29,29 @@ impl Simulator {
         &self.state
     }
 
+    /// Aplica uma ação autorizada com revalidação atômica TOCTOU.
+    ///
+    /// Imediatamente antes de aplicar a ação, verifica que o estado atual
+    /// ainda corresponde ao `state_hash` e `cycle` da capability. Se o
+    /// estado mudou entre a emissão e a aplicação, retorna erro — a ação
+    /// não é executada.
+    ///
+    /// Isso fecha a janela TOCTOU (Time-of-Check to Time-of-Use): mesmo
+    /// que o estado mude entre o `consume` e o `apply_authorized`, a
+    /// revalidação atômica detecta a divergência.
     pub fn apply_authorized(
         &mut self,
         c: ConsumedCapability,
     ) -> Result<EffectReceipt, DomainError> {
+        // Revalidação atômica: o estado não pode ter mudado desde a emissão.
+        let current_hash = canonical_hash(&self.state);
+        if current_hash != c.state_hash || self.state.cycle() != c.cycle {
+            return Err(DomainError::InvalidInterval {
+                lower: 0.0,
+                upper: 0.0,
+            });
+        }
+
         let b = self.state.clone();
         let dt = self.dt.get();
         let a = c.action.acceleration().get();
@@ -82,6 +101,8 @@ mod tests {
         let mut sim = simulator(5.0, 30.0);
         let consumed = ConsumedCapability {
             action: Action::new(Acceleration::new(-8.0).unwrap()),
+            state_hash: canonical_hash(sim.state()),
+            cycle: sim.state().cycle(),
         };
         let receipt = sim.apply_authorized(consumed).unwrap();
         assert_eq!(receipt.after.cycle(), Cycle(1));
@@ -96,8 +117,33 @@ mod tests {
         let mut sim = simulator(0.1, 30.0);
         let consumed = ConsumedCapability {
             action: Action::new(Acceleration::new(-8.0).unwrap()),
+            state_hash: canonical_hash(sim.state()),
+            cycle: sim.state().cycle(),
         };
         let receipt = sim.apply_authorized(consumed).unwrap();
         assert_eq!(receipt.after.vehicle_velocity().get(), 0.0);
+    }
+
+    #[test]
+    fn toctou_revalidation_rejects_stale_capability() {
+        let mut sim = simulator(5.0, 30.0);
+        // Capability com hash de estado antigo (simula TOCTOU).
+        let stale = ConsumedCapability {
+            action: Action::new(Acceleration::new(-8.0).unwrap()),
+            state_hash: [99u8; 32], // hash inválido
+            cycle: Cycle(0),
+        };
+        assert!(sim.apply_authorized(stale).is_err());
+    }
+
+    #[test]
+    fn toctou_revalidation_rejects_wrong_cycle() {
+        let mut sim = simulator(5.0, 30.0);
+        let stale = ConsumedCapability {
+            action: Action::new(Acceleration::new(-8.0).unwrap()),
+            state_hash: canonical_hash(sim.state()),
+            cycle: Cycle(999), // ciclo errado
+        };
+        assert!(sim.apply_authorized(stale).is_err());
     }
 }

@@ -9,6 +9,8 @@ pub struct EffectCapability {
 }
 pub struct ConsumedCapability {
     pub action: Action,
+    pub state_hash: Hash32,
+    pub cycle: Cycle,
 }
 pub trait CapabilityIssuer {
     fn issue(
@@ -49,6 +51,8 @@ impl EffectCapability {
         }
         Ok(ConsumedCapability {
             action: self.action,
+            state_hash: self.state_hash,
+            cycle: self.cycle,
         })
     }
 }

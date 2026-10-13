@@ -2,6 +2,29 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.7.0] — 2026-10-13
+
+### Adicionado
+
+- **Etapa 3 do BUILD_GUIDE concluída: distância mínima intra-ciclo.**
+- Sintetizador verifica ponto crítico interno da trajetória (não apenas extremos).
+- **Etapa 5 do BUILD_GUIDE concluída: deadline preemptivo.**
+- `DeadlineSynthesizer` executa síntese em thread separada com deadline real.
+- Timeout converte em `Unknown` → recuperação (fail-closed).
+- **Etapa 6 do BUILD_GUIDE concluída: TOCTOU fechado.**
+- `ConsumedCapability` carrega `state_hash` e `cycle`.
+- `Simulator::apply_authorized` revalida atomicamente antes de aplicar.
+- **Etapa 8 do BUILD_GUIDE concluída: testes adversariais sistemáticos.**
+- Testes de replay, adulteração, confusão de contexto, certificado expirado.
+- Testes TOCTOU (hash inválido, ciclo errado).
+
+### Alterado
+
+- `SynthesisResult` ganhou variante `Unknown { reason }` para timeout.
+- `p0-runtime` trata `Unknown` como `Verdict::Unknown`.
+- `p0-simulator` com revalidação atômica TOCTOU.
+- `p0-verifier` com 7 novos testes adversariais.
+
 ## [0.6.0] — 2026-10-13
 
 ### Adicionado

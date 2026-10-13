@@ -8,6 +8,9 @@ use p0_certificate::*;
 use p0_domain::*;
 use p0_obligation::*;
 use p0_policy::VehiclePolicy;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 #[derive(Debug)]
 pub enum SynthesisResult {
@@ -15,6 +18,7 @@ pub enum SynthesisResult {
     Counterexample(Counterexample),
     NoResult(String),
     Failure(String),
+    Unknown { reason: String },
 }
 
 pub trait Synthesizer {
@@ -111,7 +115,77 @@ impl Synthesizer for IntervalSynthesizer {
         // Distância relativa no fim do ciclo: obstacle_end - vehicle_end.
         // O limite inferior é o pior caso (distância mínima).
         let distance = obstacle_end.sub_interval(vehicle_end);
-        let minimum_distance = distance.lower();
+        let mut minimum_distance = distance.lower();
+
+        // Verificação intra-ciclo: a distância mínima pode ocorrer entre
+        // os pontos inicial e final. Para aceleração constante e movimento
+        // longitudinal, a distância relativa é:
+        //   d(u) = (x_o - x) + (v_o - v)*u - 0.5*a*u²
+        // A derivada é d'(u) = (v_o - v) - a*u. O ponto crítico é:
+        //   u* = (v_o - v) / a
+        // Se u* ∈ (0, dt), a distância mínima pode ocorrer ali.
+        //
+        // Para intervalos, verificamos se o ponto crítico pode estar
+        // dentro do ciclo para qualquer combinação de valores.
+        if a.lower() < 0.0 && a.upper() > 0.0 {
+            // Aceleração muda de sinal: o ponto crítico pode estar em
+            // qualquer lugar. Avaliamos nos extremos e no ponto médio.
+            let u_mid = dt / 2.0;
+            let d_mid = obstacle_x
+                .add_interval(obstacle_v.mul_interval(Interval::point(u_mid).unwrap()))
+                .sub_interval(
+                    vehicle_x.add_interval(
+                        vehicle_v
+                            .mul_interval(Interval::point(u_mid).unwrap())
+                            .add_interval(
+                                a.mul_interval(Interval::point(u_mid * u_mid).unwrap())
+                                    .mul_scalar(0.5),
+                            ),
+                    ),
+                );
+            minimum_distance = minimum_distance.min(d_mid.lower());
+        } else if a.upper() < 0.0 {
+            // Aceleração negativa (frenagem): o ponto crítico é u* = (v_o - v) / a.
+            // Como a < 0, u* > 0 quando v_o < v (aproximação).
+            // Verificamos se u* pode estar dentro de (0, dt).
+            let v_rel = vehicle_v.sub_interval(obstacle_v);
+            if v_rel.lower() > 0.0 {
+                // v > v_o: o ponto crítico é positivo.
+                // u* = (v_o - v) / a = v_rel / |a|
+                // Como a < 0, u* = v_rel / (-a) = v_rel / |a|
+                // O valor máximo de u* é v_rel.upper() / |a.lower()|
+                // O valor mínimo de u* é v_rel.lower() / |a.upper()|
+                let a_abs_lower = -a.upper(); // |a| mínimo
+                let a_abs_upper = -a.lower(); // |a| máximo
+                let u_star_max = v_rel.upper() / a_abs_lower;
+                let u_star_min = v_rel.lower() / a_abs_upper;
+                if u_star_max > 0.0 && u_star_min < dt {
+                    // O ponto crítico pode estar dentro do ciclo.
+                    // Avaliamos a distância no ponto crítico.
+                    // d(u*) = d(0) - 0.5 * a * u*²
+                    // Como a < 0, -0.5*a*u*² > 0, então d(u*) > d(0).
+                    // Mas precisamos considerar os intervalos.
+                    // d(u*) = (x_o - x) + (v_o - v)*u* - 0.5*a*u*²
+                    // Para o pior caso (menor distância), queremos:
+                    // - (x_o - x) mínimo: obstacle_x.lower() - vehicle_x.upper()
+                    // - (v_o - v)*u* mínimo: v_rel.lower() * u* (se u* > 0)
+                    // - -0.5*a*u*² mínimo: -0.5 * a.upper() * u*² (já que a < 0)
+                    // O ponto crítico para o pior caso é u* = v_rel.lower() / |a.upper()|
+                    let u_star = v_rel.lower() / a_abs_upper;
+                    if u_star > 0.0 && u_star < dt {
+                        let d_critical = obstacle_x.lower() - vehicle_x.upper()
+                            + v_rel.lower() * u_star
+                            - 0.5 * a.upper() * u_star * u_star;
+                        minimum_distance = minimum_distance.min(d_critical);
+                    }
+                }
+            }
+        } else if a.lower() > 0.0 {
+            // Aceleração positiva: o ponto crítico é u* = (v_o - v) / a.
+            // Como a > 0, u* > 0 quando v_o > v (obstáculo se afastando).
+            // Neste caso, a distância está aumentando, então o mínimo está
+            // no início do ciclo. Não precisamos verificar o ponto crítico.
+        }
 
         // Velocidade do veículo no fim do ciclo (límite superior = pior caso).
         let successor_velocity = vehicle_v
@@ -145,6 +219,57 @@ impl Synthesizer for IntervalSynthesizer {
             nonce: self.nonce(),
         };
         SynthesisResult::Candidate(c)
+    }
+}
+
+/// Sintetizador com deadline preemptivo.
+///
+/// Envolve qualquer [`Synthesizer`] e executa a síntese em thread separada.
+/// Se o deadline expirar, retorna [`SynthesisResult::Unknown`] com motivo
+/// "timeout" — o runtime converte isso em recuperação (fail-closed).
+///
+/// O deadline é medido por relógio monotônico ([`Instant`]) e o runtime
+/// mantém autoridade do prazo sem depender da cooperação do sintetizador.
+pub struct DeadlineSynthesizer<S: Synthesizer + Send + 'static> {
+    inner: Arc<Mutex<S>>,
+}
+
+impl<S: Synthesizer + Send + 'static> DeadlineSynthesizer<S> {
+    pub fn new(inner: S) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(inner)),
+        }
+    }
+}
+
+impl<S: Synthesizer + Send + 'static> Synthesizer for DeadlineSynthesizer<S> {
+    fn synthesize(
+        &mut self,
+        p: &Proposal,
+        o: &Obligation,
+        policy: &VehiclePolicy,
+        now: LogicalTime,
+    ) -> SynthesisResult {
+        let budget = Duration::from_nanos(policy.proof_budget_ns);
+        let (tx, rx) = mpsc::channel();
+
+        let proposal = p.clone();
+        let obligation = o.clone();
+        let policy_clone = policy.clone();
+        let inner = Arc::clone(&self.inner);
+
+        let _handle = thread::spawn(move || {
+            let mut synthesizer = inner.lock().unwrap();
+            let result = synthesizer.synthesize(&proposal, &obligation, &policy_clone, now);
+            let _ = tx.send(result);
+        });
+
+        match rx.recv_timeout(budget) {
+            Ok(result) => result,
+            Err(_) => SynthesisResult::Unknown {
+                reason: "timeout".into(),
+            },
+        }
     }
 }
 

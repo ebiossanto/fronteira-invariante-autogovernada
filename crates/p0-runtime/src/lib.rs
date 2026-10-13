@@ -88,6 +88,7 @@ where
             SynthesisResult::Counterexample(c) => Verdict::Refuted(c),
             SynthesisResult::NoResult(x) => Verdict::Unknown(Uncertainty { reason: x }),
             SynthesisResult::Failure(x) => Verdict::Unknown(Uncertainty { reason: x }),
+            SynthesisResult::Unknown { reason } => Verdict::Unknown(Uncertainty { reason }),
         };
         let used_recovery = !matches!(&verdict, Verdict::Proven(_));
         phases.push(RuntimePhase::Decide);
