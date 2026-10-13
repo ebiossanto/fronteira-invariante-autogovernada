@@ -1,0 +1,304 @@
+#![forbid(unsafe_code)]
+use p0_agent::Agent;
+use p0_decision::decide;
+use p0_domain::*;
+use p0_gateway::EffectGateway;
+use p0_ledger::Ledger;
+use p0_obligation::*;
+use p0_observer::Observer;
+use p0_policy::*;
+use p0_recovery::*;
+use p0_simulator::EffectReceipt;
+use p0_synthesizer::*;
+use p0_verifier::*;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimePhase {
+    Observe,
+    Propose,
+    BuildObligation,
+    Synthesize,
+    Verify,
+    Decide,
+    Execute,
+    Audit,
+    CheckInvariant,
+    Fault,
+}
+#[derive(Debug)]
+pub struct CycleReport {
+    pub phases: Vec<RuntimePhase>,
+    pub receipt: EffectReceipt,
+    pub invariant_holds: bool,
+    pub used_recovery: bool,
+}
+pub struct Runtime<A, O, S, V, R, G, L> {
+    pub agent: A,
+    pub observer: O,
+    pub synthesizer: S,
+    pub verifier: V,
+    pub recovery: R,
+    pub gateway: G,
+    pub ledger: L,
+    pub policy: VehiclePolicy,
+    pub generator: P0ObligationGenerator,
+    pub agent_id: Hash32,
+}
+impl<A, O, S, V, R, G, L> Runtime<A, O, S, V, R, G, L>
+where
+    A: Agent,
+    O: Observer,
+    S: Synthesizer,
+    V: CertificateVerifier,
+    R: RecoveryController,
+    G: EffectGateway,
+    L: Ledger,
+{
+    pub fn run_cycle(&mut self) -> Result<CycleReport, String> {
+        let mut phases = vec![];
+        let now = self.gateway.state().time;
+        phases.push(RuntimePhase::Observe);
+        let observation = self.observer.observe(self.gateway.state());
+        self.ledger.append("observation".into(), now);
+        phases.push(RuntimePhase::Propose);
+        let action = self.agent.propose(&observation);
+        let proposal = Proposal {
+            observation: observation.clone(),
+            action: action.clone(),
+            agent_id: self.agent_id,
+        };
+        self.ledger.append("proposal".into(), now);
+        phases.push(RuntimePhase::BuildObligation);
+        let obligation = self.generator.generate(&proposal, &self.policy);
+        self.ledger.append("obligation".into(), now);
+        phases.push(RuntimePhase::Synthesize);
+        let synthesis = self
+            .synthesizer
+            .synthesize(&proposal, &obligation, &self.policy, now);
+        phases.push(RuntimePhase::Verify);
+        let verdict = match synthesis {
+            SynthesisResult::Candidate(c) => {
+                self.verifier
+                    .verify(&c, &obligation, &action, &self.policy, now)
+            }
+            SynthesisResult::Counterexample(c) => Verdict::Refuted(c),
+            SynthesisResult::NoResult(x) => Verdict::Unknown(Uncertainty { reason: x }),
+            SynthesisResult::Failure(x) => Verdict::Unknown(Uncertainty { reason: x }),
+        };
+        let used_recovery = !matches!(&verdict, Verdict::Proven(_));
+        phases.push(RuntimePhase::Decide);
+        let decision = decide(verdict, &observation, &self.policy, &self.recovery);
+        self.ledger.append(
+            if used_recovery { "recover" } else { "execute" }.into(),
+            now,
+        );
+        phases.push(RuntimePhase::Execute);
+        let expires = LogicalTime(now.0 + self.policy.proof_budget_ns);
+        let receipt = self
+            .gateway
+            .execute(decision, now, expires)
+            .map_err(str::to_string)?;
+        phases.push(RuntimePhase::Audit);
+        self.ledger.append("receipt".into(), receipt.after.time);
+        phases.push(RuntimePhase::CheckInvariant);
+        let invariant_holds = self.policy.invariant(&receipt.after);
+        if !invariant_holds {
+            phases.push(RuntimePhase::Fault);
+            self.ledger
+                .append("invariant_violation".into(), receipt.after.time);
+        }
+        Ok(CycleReport {
+            phases,
+            receipt,
+            invariant_holds,
+            used_recovery,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p0_agent::ConstantAgent;
+    use p0_certificate::Counterexample;
+    use p0_gateway::P0Gateway;
+    use p0_ledger::MemoryLedger;
+    use p0_observer::BoundedObserver;
+    use p0_simulator::Simulator;
+    use p0_synthesizer::{IntervalSynthesizer, SynthesisResult, Synthesizer};
+    use p0_verifier::P0Verifier;
+
+    fn state(velocity: f64, obstacle_position: f64) -> State {
+        State {
+            vehicle_position: Position::new(0.0).unwrap(),
+            vehicle_velocity: Velocity::new(velocity).unwrap(),
+            obstacle_position: Position::new(obstacle_position).unwrap(),
+            obstacle_velocity: Velocity::new(0.0).unwrap(),
+            time: LogicalTime(0),
+            cycle: Cycle(0),
+            mode: Mode::Advanced,
+        }
+    }
+
+    fn observer() -> BoundedObserver {
+        BoundedObserver {
+            bounds: ObservationBounds {
+                position_error: 0.1,
+                velocity_error: 0.1,
+                actuation_error: 0.05,
+            },
+        }
+    }
+
+    fn runtime(
+        initial: State,
+        acceleration: f64,
+    ) -> Runtime<
+        ConstantAgent,
+        BoundedObserver,
+        IntervalSynthesizer,
+        P0Verifier,
+        BrakeController,
+        P0Gateway,
+        MemoryLedger,
+    > {
+        let policy = VehiclePolicy::default();
+        Runtime {
+            agent: ConstantAgent {
+                acceleration: Acceleration::new(acceleration).unwrap(),
+            },
+            observer: observer(),
+            synthesizer: IntervalSynthesizer::default(),
+            verifier: P0Verifier::default(),
+            recovery: BrakeController,
+            gateway: P0Gateway::new(Simulator::new(initial, policy.cycle_time_s)),
+            ledger: MemoryLedger::default(),
+            policy,
+            generator: P0ObligationGenerator { model_id: [2; 32] },
+            agent_id: [1; 32],
+        }
+    }
+
+    #[test]
+    fn safe_proposal_preserves_invariant_without_recovery() {
+        let mut runtime = runtime(state(5.0, 30.0), 1.0);
+        let report = runtime.run_cycle().unwrap();
+        assert!(report.invariant_holds);
+        assert!(!report.used_recovery);
+        assert!(runtime.policy.invariant(runtime.gateway.state()));
+    }
+
+    #[test]
+    fn unsafe_proposal_activates_recovery_and_preserves_invariant() {
+        let initial_velocity = 5.0;
+        let mut runtime = runtime(state(initial_velocity, 5.0), 3.0);
+        let report = runtime.run_cycle().unwrap();
+        assert!(report.used_recovery);
+        assert!(report.invariant_holds);
+        assert!(report.receipt.after.vehicle_velocity.get() < initial_velocity);
+        assert!(report.receipt.minimum_distance >= runtime.policy.minimum_separation);
+    }
+
+    #[test]
+    fn invariant_is_preserved_across_multiple_certified_cycles() {
+        let mut runtime = runtime(state(2.0, 50.0), 0.0);
+        for _ in 0..20 {
+            let report = runtime.run_cycle().unwrap();
+            assert!(report.invariant_holds);
+            assert!(runtime.policy.invariant(runtime.gateway.state()));
+        }
+        assert_eq!(runtime.gateway.state().cycle, Cycle(20));
+    }
+
+    #[test]
+    fn repeated_recovery_never_increases_velocity() {
+        let mut runtime = runtime(state(6.0, 6.0), 3.0);
+        let mut previous_velocity = runtime.gateway.state().vehicle_velocity.get();
+        for _ in 0..5 {
+            let report = runtime.run_cycle().unwrap();
+            let current_velocity = report.receipt.after.vehicle_velocity.get();
+            assert!(report.used_recovery);
+            assert!(current_velocity <= previous_velocity);
+            assert!(report.invariant_holds);
+            previous_velocity = current_velocity;
+        }
+    }
+
+    struct NoResultSynthesizer;
+
+    impl Synthesizer for NoResultSynthesizer {
+        fn synthesize(
+            &mut self,
+            _proposal: &Proposal,
+            _obligation: &Obligation,
+            _policy: &VehiclePolicy,
+            _now: LogicalTime,
+        ) -> SynthesisResult {
+            SynthesisResult::NoResult("orçamento esgotado".into())
+        }
+    }
+
+    #[test]
+    fn unknown_synthesis_result_fails_closed_to_recovery() {
+        let policy = VehiclePolicy::default();
+        let initial_velocity = 5.0;
+        let initial = state(initial_velocity, 30.0);
+        let mut runtime = Runtime {
+            agent: ConstantAgent {
+                acceleration: Acceleration::new(1.0).unwrap(),
+            },
+            observer: observer(),
+            synthesizer: NoResultSynthesizer,
+            verifier: P0Verifier::default(),
+            recovery: BrakeController,
+            gateway: P0Gateway::new(Simulator::new(initial, policy.cycle_time_s)),
+            ledger: MemoryLedger::default(),
+            policy,
+            generator: P0ObligationGenerator { model_id: [2; 32] },
+            agent_id: [1; 32],
+        };
+        let report = runtime.run_cycle().unwrap();
+        assert!(report.used_recovery);
+        assert!(report.invariant_holds);
+        assert!(report.receipt.after.vehicle_velocity.get() < initial_velocity);
+    }
+
+    struct CounterexampleSynthesizer;
+
+    impl Synthesizer for CounterexampleSynthesizer {
+        fn synthesize(
+            &mut self,
+            _proposal: &Proposal,
+            obligation: &Obligation,
+            _policy: &VehiclePolicy,
+            _now: LogicalTime,
+        ) -> SynthesisResult {
+            SynthesisResult::Counterexample(Counterexample {
+                reason: "contraexemplo de teste".into(),
+                minimum_distance: 0.0,
+                required_distance: obligation.required_distance,
+            })
+        }
+    }
+
+    #[test]
+    fn counterexample_always_selects_recovery() {
+        let policy = VehiclePolicy::default();
+        let mut runtime = Runtime {
+            agent: ConstantAgent {
+                acceleration: Acceleration::new(1.0).unwrap(),
+            },
+            observer: observer(),
+            synthesizer: CounterexampleSynthesizer,
+            verifier: P0Verifier::default(),
+            recovery: BrakeController,
+            gateway: P0Gateway::new(Simulator::new(state(5.0, 30.0), policy.cycle_time_s)),
+            ledger: MemoryLedger::default(),
+            policy,
+            generator: P0ObligationGenerator { model_id: [2; 32] },
+            agent_id: [1; 32],
+        };
+        let report = runtime.run_cycle().unwrap();
+        assert!(report.used_recovery);
+        assert!(report.invariant_holds);
+    }
+}
