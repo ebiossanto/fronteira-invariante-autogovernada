@@ -8,6 +8,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 - Consolidação do estudo e do protótipo em um único repositório Git.
 - Documentos de pesquisa versionados em `docs/research/` (links privados removidos).
+- `archive/` com os 4 pacotes ZIP originais das versões v0.1–v0.4 (registro de evolução).
+- `docs/architecture.md` e `docs/interfaces.md` recuperados da versão base.
 - CI GitHub Actions: `fmt --check`, `clippy -D warnings` e `test` em Ubuntu.
 - `ROADMAP.md` com feitos, pendências e próximos passos.
 - Esqueleto da formalização Lean 4 (`lean/MutaCoreP0/Architecture.lean`) recuperado da versão base.

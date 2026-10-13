@@ -55,7 +55,9 @@ Regras inegociáveis da arquitetura:
 │   ├── invariant-and-recovery-tests.md
 │   ├── architecture.md
 │   ├── dependencies.md
+│   ├── interfaces.md
 │   └── runtime-cycle.md
+├── archive/                 # ZIPs originais das versões v0.1–v0.4 (registro de evolução)
 ├── ROADMAP.md               # feitos, a fazer e próximos passos
 └── CHANGELOG.md
 ```
