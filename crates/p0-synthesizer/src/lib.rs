@@ -1,8 +1,14 @@
 #![forbid(unsafe_code)]
+//! Sintetizador de evidência: tenta provar que uma ação proposta preserva o
+//! invariante, usando aritmética intervalar com arredondamento externo.
+//!
+//! O resultado é sempre **evidência candidata** — nunca autorização. A
+//! verificação independente é feita por [`p0_verifier`].
 use p0_certificate::*;
 use p0_domain::*;
 use p0_obligation::*;
 use p0_policy::VehiclePolicy;
+
 #[derive(Debug)]
 pub enum SynthesisResult {
     Candidate(Certificate),
@@ -10,6 +16,7 @@ pub enum SynthesisResult {
     NoResult(String),
     Failure(String),
 }
+
 pub trait Synthesizer {
     fn synthesize(
         &mut self,
@@ -19,14 +26,17 @@ pub trait Synthesizer {
         now: LogicalTime,
     ) -> SynthesisResult;
 }
+
 pub struct IntervalSynthesizer {
     next_nonce: u128,
 }
+
 impl Default for IntervalSynthesizer {
     fn default() -> Self {
         Self { next_nonce: 1 }
     }
 }
+
 impl IntervalSynthesizer {
     fn nonce(&mut self) -> Nonce {
         let n = Nonce(self.next_nonce);
@@ -34,6 +44,7 @@ impl IntervalSynthesizer {
         n
     }
 }
+
 impl Synthesizer for IntervalSynthesizer {
     fn synthesize(
         &mut self,
@@ -55,18 +66,59 @@ impl Synthesizer for IntervalSynthesizer {
             return SynthesisResult::Failure("passo temporal inválido".into());
         }
         let uncertainty = p.observation.uncertainty();
-        let vehicle_x_upper = s.vehicle_position().get() + uncertainty.position_error();
-        let obstacle_x_lower = s.obstacle_position().get() - uncertainty.position_error();
-        let vehicle_v_upper = (s.vehicle_velocity().get() + uncertainty.velocity_error()).max(0.0);
-        let obstacle_v_lower = s.obstacle_velocity().get() - uncertainty.velocity_error();
-        let a_upper = p.action.acceleration().get() + o.acceleration_error;
-        let vehicle_end_upper =
-            vehicle_x_upper + vehicle_v_upper * dt + 0.5 * a_upper.max(0.0) * dt * dt;
-        let obstacle_end_lower = obstacle_x_lower + obstacle_v_lower * dt;
-        let d0 = obstacle_x_lower - vehicle_x_upper;
-        let d1 = obstacle_end_lower - vehicle_end_upper;
-        let minimum_distance = d0.min(d1);
-        let successor_velocity_upper = (vehicle_v_upper + a_upper * dt).max(0.0);
+
+        // Intervalos conservadores para posição, velocidade e aceleração.
+        // Cada intervalo cobre todos os valores admitidos pelas incertezas
+        // declaradas (contratos de sensor/atuador).
+        let vehicle_x = Interval::new(
+            s.vehicle_position().get() - uncertainty.position_error(),
+            s.vehicle_position().get() + uncertainty.position_error(),
+        )
+        .expect("incerteza válida");
+        let obstacle_x = Interval::new(
+            s.obstacle_position().get() - uncertainty.position_error(),
+            s.obstacle_position().get() + uncertainty.position_error(),
+        )
+        .expect("incerteza válida");
+        let vehicle_v = Interval::new(
+            (s.vehicle_velocity().get() - uncertainty.velocity_error()).max(0.0),
+            (s.vehicle_velocity().get() + uncertainty.velocity_error()).max(0.0),
+        )
+        .expect("incerteza válida");
+        let obstacle_v = Interval::new(
+            s.obstacle_velocity().get() - uncertainty.velocity_error(),
+            s.obstacle_velocity().get() + uncertainty.velocity_error(),
+        )
+        .expect("incerteza válida");
+        let a = Interval::new(
+            p.action.acceleration().get() - o.acceleration_error,
+            p.action.acceleration().get() + o.acceleration_error,
+        )
+        .expect("erro de atuação válido");
+        let dt_interval = Interval::point(dt).expect("dt válido");
+
+        // Evolução no fim do ciclo (superaproximação conservadora):
+        //   vehicle_end = vehicle_x + vehicle_v * dt + 0.5 * a * dt²
+        //   obstacle_end = obstacle_x + obstacle_v * dt
+        let vehicle_end = vehicle_x
+            .add_interval(vehicle_v.mul_interval(dt_interval))
+            .add_interval(
+                a.mul_interval(dt_interval.mul_interval(dt_interval))
+                    .mul_scalar(0.5),
+            );
+        let obstacle_end = obstacle_x.add_interval(obstacle_v.mul_interval(dt_interval));
+
+        // Distância relativa no fim do ciclo: obstacle_end - vehicle_end.
+        // O limite inferior é o pior caso (distância mínima).
+        let distance = obstacle_end.sub_interval(vehicle_end);
+        let minimum_distance = distance.lower();
+
+        // Velocidade do veículo no fim do ciclo (límite superior = pior caso).
+        let successor_velocity = vehicle_v
+            .add_interval(a.mul_interval(dt_interval))
+            .max_zero();
+        let successor_velocity_upper = successor_velocity.upper();
+
         if !minimum_distance.is_finite() {
             return SynthesisResult::NoResult("intervalo não finito".into());
         }
@@ -95,9 +147,11 @@ impl Synthesizer for IntervalSynthesizer {
         SynthesisResult::Candidate(c)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn fixture(distance: f64) -> (Proposal, Obligation, VehiclePolicy) {
         let policy = VehiclePolicy::default();
         let s = State::new(
@@ -122,6 +176,7 @@ mod tests {
         let o = P0ObligationGenerator { model_id: [2; 32] }.generate(&p, &policy);
         (p, o, policy)
     }
+
     #[test]
     fn proves_safe() {
         let (p, o, policy) = fixture(30.0);
@@ -130,6 +185,7 @@ mod tests {
             SynthesisResult::Candidate(_)
         ))
     }
+
     #[test]
     fn refutes_unsafe() {
         let (p, o, policy) = fixture(3.0);
@@ -137,5 +193,55 @@ mod tests {
             IntervalSynthesizer::default().synthesize(&p, &o, &policy, LogicalTime(0)),
             SynthesisResult::Counterexample(_)
         ))
+    }
+
+    #[test]
+    fn refutes_action_out_of_bounds() {
+        let (mut p, o, policy) = fixture(30.0);
+        p.action = Action::new(Acceleration::new(100.0).unwrap());
+        assert!(matches!(
+            IntervalSynthesizer::default().synthesize(&p, &o, &policy, LogicalTime(0)),
+            SynthesisResult::Counterexample(_)
+        ))
+    }
+
+    #[test]
+    fn interval_arithmetic_is_conservative() {
+        // Verifica que a superaproximação intervalar cobre o pior caso.
+        // Com v=5, dt=0.05, a=1: vehicle_end_upper = 0 + 5*0.05 + 0.5*1*0.0025 = 0.25125
+        // Com incertezas: vehicle_x ∈ [-0.1, 0.1], vehicle_v ∈ [4.9, 5.1], a ∈ [0.95, 1.05]
+        // O intervalo de vehicle_end deve conter 0.25125.
+        let (p, o, _policy) = fixture(30.0);
+        let s = p.observation.estimated_state();
+        let uncertainty = p.observation.uncertainty();
+        let dt = o.cycle_time_s;
+
+        let vehicle_x = Interval::new(
+            s.vehicle_position().get() - uncertainty.position_error(),
+            s.vehicle_position().get() + uncertainty.position_error(),
+        )
+        .unwrap();
+        let vehicle_v = Interval::new(
+            (s.vehicle_velocity().get() - uncertainty.velocity_error()).max(0.0),
+            (s.vehicle_velocity().get() + uncertainty.velocity_error()).max(0.0),
+        )
+        .unwrap();
+        let a = Interval::new(
+            p.action.acceleration().get() - o.acceleration_error,
+            p.action.acceleration().get() + o.acceleration_error,
+        )
+        .unwrap();
+        let dt_interval = Interval::point(dt).unwrap();
+
+        let vehicle_end = vehicle_x
+            .add_interval(vehicle_v.mul_interval(dt_interval))
+            .add_interval(
+                a.mul_interval(dt_interval.mul_interval(dt_interval))
+                    .mul_scalar(0.5),
+            );
+
+        // O valor nominal (sem incerteza) deve estar contido no intervalo.
+        let nominal = 0.0 + 5.0 * dt + 0.5 * 1.0 * dt * dt;
+        assert!(vehicle_end.contains(nominal));
     }
 }

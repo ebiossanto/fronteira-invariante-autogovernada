@@ -24,6 +24,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+mod interval;
+pub use interval::Interval;
+
 /// Erros de validação do domínio. `&'static str` mantém o erro alocável-free
 /// para propagação em TCB.
 #[derive(Debug, Error, PartialEq, Clone, Copy)]
@@ -32,6 +35,8 @@ pub enum DomainError {
     NonFinite(&'static str),
     #[error("valor negativo em {0}: {1}")]
     Negative(&'static str, f64),
+    #[error("intervalo inválido: lower={lower} > upper={upper}")]
+    InvalidInterval { lower: f64, upper: f64 },
 }
 
 impl From<DomainError> for &'static str {
@@ -39,6 +44,7 @@ impl From<DomainError> for &'static str {
         match e {
             DomainError::NonFinite(_) => "valor não finito no domínio",
             DomainError::Negative(..) => "valor negativo no domínio",
+            DomainError::InvalidInterval { .. } => "intervalo inválido no domínio",
         }
     }
 }

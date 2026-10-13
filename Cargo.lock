@@ -190,14 +190,14 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "p0-agent"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
 ]
 
 [[package]]
 name = "p0-capability"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-decision",
  "p0-domain",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "p0-certificate"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
  "serde",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "p0-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "p0-agent",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "p0-decision"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
  "p0-policy",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "p0-domain"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "p0-gateway"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-capability",
  "p0-decision",
@@ -262,14 +262,17 @@ dependencies = [
 
 [[package]]
 name = "p0-ledger"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
 name = "p0-obligation"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
  "p0-policy",
@@ -278,14 +281,14 @@ dependencies = [
 
 [[package]]
 name = "p0-observer"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
 ]
 
 [[package]]
 name = "p0-policy"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
  "serde",
@@ -294,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "p0-recovery"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-domain",
  "p0-policy",
@@ -302,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "p0-runtime"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-agent",
  "p0-certificate",
@@ -321,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "p0-simulator"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-capability",
  "p0-domain",
@@ -329,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "p0-synthesizer"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-certificate",
  "p0-domain",
@@ -339,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "p0-verifier"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "p0-certificate",
  "p0-domain",

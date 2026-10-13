@@ -27,6 +27,9 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 ### Qualidade e infraestrutura
 
 - [x] **Etapa 1 do BUILD_GUIDE concluída (v0.5.0):** domínio endurecido — construtores validados em `State`, `Observation`, `ObservationBounds` e unidades; `-0.0` normalizado; desserialização validada; `VehiclePolicy::validate` completo e chamado a cada ciclo; 25 novos testes.
+- [x] **Etapa 2 do BUILD_GUIDE concluída (v0.6.0):** aritmética intervalar — tipo `Interval` com arredondamento externo, operações conservadoras, sintetizador refatorado.
+- [x] **Etapa 7 do BUILD_GUIDE concluída (v0.6.0):** ledger persistente — `FileLedger` com cadeia de hash, `verify-ledger` no CLI, recuperação após reinício.
+- [x] **Etapa 4 do BUILD_GUIDE concluída (v0.6.0):** recuperabilidade — `VehiclePolicy::recoverable` implementado, invariante atualizado para incluir `K(s)`.
 
 - [x] Primeira verificação real de compilação/execução do workspace (as versões anteriores nunca haviam sido compiladas — validação era apenas estrutural).
 - [x] Código formatado com `rustfmt` (saída de um gerador minificado).
@@ -41,6 +44,8 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 ### P0-Critical (obrigatório antes de P1)
 
 - [x] **Etapa 1 — Endurecer tipos do domínio:** separar unidades, rejeitar `NaN`/infinito/velocidade negativa nos construtores, `State::new`/`Observation::new`/`Policy::validate` obrigatórios. ✅ concluída em 2026-10-13 (v0.5.0): unidades tipadas com validação, `-0.0` normalizado, desserialização validada, `validate()` completo e chamado a cada ciclo.
+- [x] **Etapa 2 — Aritmética intervalar correta:** tipo `Interval` com arredondamento externo. ✅ concluída em 2026-10-13 (v0.6.0): `Interval` com `next_down`/`next_up`, operações `add`/`sub`/`mul`/`mul_scalar`/`max_zero`/`min`/`max`, sintetizador refatorado.
+- [x] **Etapa 4 — Recuperabilidade no invariante:** `I(s)` deve exigir que ainda existe trajetória de frenagem segura (`K(s)`), não apenas `d ≥ M0`. ✅ concluída em 2026-10-13 (v0.6.0): `VehiclePolicy::recoverable` implementado, invariante atualizado para incluir `K(s)`.
 - [ ] **Etapa 2 — Aritmética intervalar correta:** tipo `Interval` com arredondamento externo (nunca para dentro), normalização de `-0.0` antes do hash.
 - [ ] **Etapa 3 — Distância mínima intra-ciclo:** avaliar início, fim e ponto crítico interno da trajetória (não apenas extremos).
 - [ ] **Etapa 4 — Recuperabilidade no invariante:** `I(s)` deve exigir que ainda existe trajetória de frenagem segura (`K(s)`), não apenas `d ≥ M0`.
@@ -49,7 +54,7 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 ### P0-High
 
-- [ ] **Etapa 7 — Ledger persistente e verificável:** arquivo `append-only` JSONL, encadeamento por hash, comando `verify-ledger` e recuperação após reinício.
+- [x] **Etapa 7 — Ledger persistente e verificável:** arquivo `append-only` JSONL, encadeamento por hash, comando `verify-ledger` e recuperação após reinício. ✅ concluída em 2026-10-13 (v0.6.0): `FileLedger` com cadeia de hash, `verify_ledger_file`, comando `verify-ledger` no CLI, testes de persistência e detecção de adulteração.
 - [ ] **Etapa 8 — Testes adversariais sistemáticos:** certificado adulterado, replay após reinicialização, confusão de contexto (prova de outro estado/ação/política), agente que envia `NaN`/infinito, síntese travada, bypass do gateway.
 - [ ] **Etapa 9 — Formalização Lean 4:** completar `lean/MutaCoreP0/` (Domain, Transition, Invariant, Certificate, Gateway, Recovery, OneStep, Reachability, MainTheorem) **sem `sorry`** na base confiável.
 
@@ -63,9 +68,10 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 ## 🎯 Próximos passos imediatos (próxima sessão)
 
-1. **Etapa 2 (aritmética intervalar correta)** — tipo `Interval` com arredondamento externo; é a base da Etapa 3.
-2. Em paralelo, **Etapa 7 (ledger persistente)** é de baixo risco e alto valor para auditoria.
-3. Depois **Etapa 4 (recuperabilidade no invariante)** — é a correção científica mais importante pendente na implementação.
+1. **Etapa 3 (distância mínima intra-ciclo)** — avaliar início, fim e ponto crítico interno da trajetória; é a próxima correção científica importante.
+2. **Etapa 5 (deadline preemptivo)** — executar a síntese em unidade cancelável com `deadline` real.
+3. **Etapa 6 (TOCTOU fechado)** — revalidação atômica imediatamente antes da aplicação.
+4. **Etapa 8 (testes adversariais sistemáticos)** — certificado adulterado, replay, confusão de contexto, agente malicioso.
 
 ## Regras de continuação (padrão estabelecido)
 

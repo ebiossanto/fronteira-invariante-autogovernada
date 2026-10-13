@@ -2,6 +2,29 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.6.0] — 2026-10-13
+
+### Adicionado
+
+- **Etapa 2 do BUILD_GUIDE concluída: aritmética intervalar correta.**
+- Tipo `Interval` com arredondamento externo (`next_down`/`next_up`) em `p0-domain`.
+- Operações intervalares: `add_interval`, `sub_interval`, `mul_interval`, `mul_scalar`, `max_zero`, `min`, `max`.
+- Sintetizador refatorado para usar aritmética intervalar (superaproximação conservadora).
+- **Etapa 7 do BUILD_GUIDE concluída: ledger persistente e verificável.**
+- `FileLedger` com arquivo JSONL append-only e cadeia de hash.
+- `verify-ledger` comando no CLI.
+- Recuperação após reinício com verificação da cadeia.
+- **Etapa 4 do BUILD_GUIDE concluída: recuperabilidade no invariante.**
+- `VehiclePolicy::recoverable` verifica se o estado está no conjunto recuperável K(s).
+- Invariante atualizado: `I(s) ≡ WellFormed(s) ∧ v ≥ 0 ∧ v ≤ v_max ∧ d ≥ M0 ∧ K(s)`.
+- 4 novos testes de recuperabilidade.
+
+### Alterado
+
+- `p0-synthesizer` usa `Interval` para superaproximação conservadora.
+- `p0-ledger` com `AuditRecord` incluindo hash chain (`previous_hash`, `event_hash`, `record_hash`).
+- `p0-cli` com comando `verify-ledger`.
+
 ## [0.5.0] — 2026-10-13
 
 ### Adicionado

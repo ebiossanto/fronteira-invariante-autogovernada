@@ -20,6 +20,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     RunDemo,
+    VerifyLedger { path: String },
 }
 fn main() {
     match Cli::parse().command {
@@ -58,5 +59,12 @@ fn main() {
                 x.invariant_holds, x.used_recovery, x.receipt.minimum_distance
             );
         }
+        Cmd::VerifyLedger { path } => match verify_ledger_file(&path) {
+            Ok(count) => println!("ledger válido: {count} registros"),
+            Err(e) => {
+                eprintln!("erro: {e}");
+                std::process::exit(1);
+            }
+        },
     }
 }

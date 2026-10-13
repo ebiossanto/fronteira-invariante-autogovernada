@@ -82,13 +82,40 @@ impl VehiclePolicy {
             + 2.0 * o.uncertainty().position_error()
     }
 
-    /// Invariante operacional: velocidade dentro do envelope e separação
-    /// mínima preservada.
+    /// Verifica se o estado está no conjunto recuperável K(s).
+    ///
+    /// Um estado é recuperável quando a aplicação imediata e contínua do
+    /// controlador de recuperação (frenagem máxima garantida) mantém a
+    /// separação mínima até a parada.
+    ///
+    /// A condição é: `d >= v_rel² / (2 * b_min) + M0`, onde:
+    /// - `v_rel = v - v_o` é a velocidade relativa de aproximação;
+    /// - `b_min` é a frenagem mínima garantida;
+    /// - `M0` é a separação mínima.
+    ///
+    /// Se `v_rel <= 0` (obstáculo se afastando), o estado é sempre recuperável.
+    pub fn recoverable(&self, s: &State) -> bool {
+        let d = s.obstacle_position().get() - s.vehicle_position().get();
+        let v_rel = s.vehicle_velocity().get() - s.obstacle_velocity().get();
+        if v_rel <= 0.0 {
+            return true;
+        }
+        let braking_distance = v_rel * v_rel / (2.0 * self.min_guaranteed_braking);
+        d >= braking_distance + self.minimum_separation
+    }
+
+    /// Invariante operacional: velocidade dentro do envelope, separação
+    /// mínima preservada **e estado recuperável** (existe trajetória de
+    /// frenagem segura até a parada).
+    ///
+    /// Formalmente: `I(s) ≡ WellFormed(s) ∧ v ≥ 0 ∧ v ≤ v_max ∧ d ≥ M0 ∧ K(s)`.
+    /// `WellFormed` é garantido por construção ([`State::new`]).
     pub fn invariant(&self, s: &State) -> bool {
         let d = s.obstacle_position().get() - s.vehicle_position().get();
         s.vehicle_velocity().get() >= 0.0
             && s.vehicle_velocity().get() <= self.max_velocity
             && d >= self.minimum_separation
+            && self.recoverable(s)
     }
 
     pub fn action_in_bounds(&self, a: &Action) -> bool {
@@ -276,6 +303,102 @@ mod tests {
         )
         .unwrap();
         assert!(!p.invariant(&too_close));
+    }
+
+    #[test]
+    fn recoverable_requires_braking_distance() {
+        let p = VehiclePolicy::default();
+        // v=10, b_min=6: braking_distance = 100/12 ≈ 8.33
+        // Need d >= 8.33 + 2.0 = 10.33
+        let safe = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(10.0).unwrap(),
+            Position::new(15.0).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(p.recoverable(&safe));
+
+        let not_safe = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(10.0).unwrap(),
+            Position::new(5.0).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(!p.recoverable(&not_safe));
+    }
+
+    #[test]
+    fn recoverable_with_approaching_obstacle() {
+        let p = VehiclePolicy::default();
+        // v=5, v_o=-2: v_rel=7, braking_distance = 49/12 ≈ 4.08
+        // Need d >= 4.08 + 2.0 = 6.08
+        let safe = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(5.0).unwrap(),
+            Position::new(10.0).unwrap(),
+            Velocity::new(-2.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(p.recoverable(&safe));
+
+        let not_safe = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(5.0).unwrap(),
+            Position::new(4.0).unwrap(),
+            Velocity::new(-2.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(!p.recoverable(&not_safe));
+    }
+
+    #[test]
+    fn recoverable_when_obstacle_receding() {
+        let p = VehiclePolicy::default();
+        // v_o > v: obstacle receding, always recoverable
+        let s = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(5.0).unwrap(),
+            Position::new(3.0).unwrap(),
+            Velocity::new(10.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(p.recoverable(&s));
+    }
+
+    #[test]
+    fn invariant_includes_recoverability() {
+        let p = VehiclePolicy::default();
+        // Estado com separação mínima mas sem distância de frenagem:
+        // d=2.0 (exatamente M0), v=10 → não recuperável
+        let not_recoverable = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(10.0).unwrap(),
+            Position::new(2.0).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        assert!(!p.recoverable(&not_recoverable));
+        assert!(!p.invariant(&not_recoverable));
     }
 
     #[test]
