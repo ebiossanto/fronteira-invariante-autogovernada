@@ -49,16 +49,16 @@ impl Synthesizer for IntervalSynthesizer {
                 required_distance: o.required_distance,
             });
         }
-        let s = &p.observation.estimated_state;
+        let s = p.observation.estimated_state();
         let dt = o.cycle_time_s;
         if !(dt > 0.0 && dt.is_finite()) {
             return SynthesisResult::Failure("passo temporal inválido".into());
         }
-        let vehicle_x_upper = s.vehicle_position.get() + p.observation.uncertainty.position_error;
-        let obstacle_x_lower = s.obstacle_position.get() - p.observation.uncertainty.position_error;
-        let vehicle_v_upper =
-            (s.vehicle_velocity.get() + p.observation.uncertainty.velocity_error).max(0.0);
-        let obstacle_v_lower = s.obstacle_velocity.get() - p.observation.uncertainty.velocity_error;
+        let uncertainty = p.observation.uncertainty();
+        let vehicle_x_upper = s.vehicle_position().get() + uncertainty.position_error();
+        let obstacle_x_lower = s.obstacle_position().get() - uncertainty.position_error();
+        let vehicle_v_upper = (s.vehicle_velocity().get() + uncertainty.velocity_error()).max(0.0);
+        let obstacle_v_lower = s.obstacle_velocity().get() - uncertainty.velocity_error();
         let a_upper = p.action.acceleration().get() + o.acceleration_error;
         let vehicle_end_upper =
             vehicle_x_upper + vehicle_v_upper * dt + 0.5 * a_upper.max(0.0) * dt * dt;
@@ -89,7 +89,7 @@ impl Synthesizer for IntervalSynthesizer {
             },
             issued_at: now,
             valid_until: LogicalTime(now.0 + policy.proof_budget_ns),
-            cycle: s.cycle,
+            cycle: s.cycle(),
             nonce: self.nonce(),
         };
         SynthesisResult::Candidate(c)
@@ -100,25 +100,22 @@ mod tests {
     use super::*;
     fn fixture(distance: f64) -> (Proposal, Obligation, VehiclePolicy) {
         let policy = VehiclePolicy::default();
-        let s = State {
-            vehicle_position: Position::new(0.0).unwrap(),
-            vehicle_velocity: Velocity::new(5.0).unwrap(),
-            obstacle_position: Position::new(distance).unwrap(),
-            obstacle_velocity: Velocity::new(0.0).unwrap(),
-            time: LogicalTime(0),
-            cycle: Cycle(0),
-            mode: Mode::Advanced,
-        };
+        let s = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(5.0).unwrap(),
+            Position::new(distance).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
         let p = Proposal {
-            observation: Observation {
-                estimated_state: s,
-                uncertainty: ObservationBounds {
-                    position_error: 0.1,
-                    velocity_error: 0.1,
-                    actuation_error: 0.05,
-                },
-                observed_at: LogicalTime(0),
-            },
+            observation: Observation::new(
+                s,
+                ObservationBounds::new(0.1, 0.1, 0.05).unwrap(),
+                LogicalTime(0),
+            ),
             action: Action::new(Acceleration::new(1.0).unwrap()),
             agent_id: [1; 32],
         };

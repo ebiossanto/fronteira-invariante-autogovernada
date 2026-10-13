@@ -25,26 +25,24 @@ fn main() {
     match Cli::parse().command {
         Cmd::RunDemo => {
             let p = VehiclePolicy::default();
-            let state = State {
-                vehicle_position: Position::new(0.0).unwrap(),
-                vehicle_velocity: Velocity::new(5.0).unwrap(),
-                obstacle_position: Position::new(30.0).unwrap(),
-                obstacle_velocity: Velocity::new(0.0).unwrap(),
-                time: LogicalTime(0),
-                cycle: Cycle(0),
-                mode: Mode::Advanced,
-            };
+            p.validate().expect("política padrão válida");
+            let state = State::new(
+                Position::new(0.0).unwrap(),
+                Velocity::new(5.0).unwrap(),
+                Position::new(30.0).unwrap(),
+                Velocity::new(0.0).unwrap(),
+                LogicalTime(0),
+                Cycle(0),
+                Mode::Advanced,
+            )
+            .expect("estado inicial válido");
             let mut rt = Runtime {
                 agent: ConstantAgent {
                     acceleration: Acceleration::new(1.0).unwrap(),
                 },
-                observer: BoundedObserver {
-                    bounds: ObservationBounds {
-                        position_error: 0.1,
-                        velocity_error: 0.1,
-                        actuation_error: 0.05,
-                    },
-                },
+                observer: BoundedObserver::new(
+                    ObservationBounds::new(0.1, 0.1, 0.05).expect("incertezas válidas"),
+                ),
                 synthesizer: IntervalSynthesizer::default(),
                 verifier: P0Verifier::default(),
                 recovery: BrakeController,

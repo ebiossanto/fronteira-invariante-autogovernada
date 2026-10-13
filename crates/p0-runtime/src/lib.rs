@@ -54,8 +54,13 @@ where
     L: Ledger,
 {
     pub fn run_cycle(&mut self) -> Result<CycleReport, String> {
+        // A política é a base de toda autorização: um ciclo nunca avança com
+        // parâmetros inconsistentes (validação falha fechada, não improvisa).
+        self.policy
+            .validate()
+            .map_err(|e| format!("política inválida: {e}"))?;
         let mut phases = vec![];
-        let now = self.gateway.state().time;
+        let now = self.gateway.state().time();
         phases.push(RuntimePhase::Observe);
         let observation = self.observer.observe(self.gateway.state());
         self.ledger.append("observation".into(), now);
@@ -98,13 +103,13 @@ where
             .execute(decision, now, expires)
             .map_err(str::to_string)?;
         phases.push(RuntimePhase::Audit);
-        self.ledger.append("receipt".into(), receipt.after.time);
+        self.ledger.append("receipt".into(), receipt.after.time());
         phases.push(RuntimePhase::CheckInvariant);
         let invariant_holds = self.policy.invariant(&receipt.after);
         if !invariant_holds {
             phases.push(RuntimePhase::Fault);
             self.ledger
-                .append("invariant_violation".into(), receipt.after.time);
+                .append("invariant_violation".into(), receipt.after.time());
         }
         Ok(CycleReport {
             phases,
@@ -128,25 +133,20 @@ mod tests {
     use p0_verifier::P0Verifier;
 
     fn state(velocity: f64, obstacle_position: f64) -> State {
-        State {
-            vehicle_position: Position::new(0.0).unwrap(),
-            vehicle_velocity: Velocity::new(velocity).unwrap(),
-            obstacle_position: Position::new(obstacle_position).unwrap(),
-            obstacle_velocity: Velocity::new(0.0).unwrap(),
-            time: LogicalTime(0),
-            cycle: Cycle(0),
-            mode: Mode::Advanced,
-        }
+        State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(velocity).unwrap(),
+            Position::new(obstacle_position).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap()
     }
 
     fn observer() -> BoundedObserver {
-        BoundedObserver {
-            bounds: ObservationBounds {
-                position_error: 0.1,
-                velocity_error: 0.1,
-                actuation_error: 0.05,
-            },
-        }
+        BoundedObserver::new(ObservationBounds::new(0.1, 0.1, 0.05).unwrap())
     }
 
     fn runtime(
@@ -194,7 +194,7 @@ mod tests {
         let report = runtime.run_cycle().unwrap();
         assert!(report.used_recovery);
         assert!(report.invariant_holds);
-        assert!(report.receipt.after.vehicle_velocity.get() < initial_velocity);
+        assert!(report.receipt.after.vehicle_velocity().get() < initial_velocity);
         assert!(report.receipt.minimum_distance >= runtime.policy.minimum_separation);
     }
 
@@ -206,16 +206,16 @@ mod tests {
             assert!(report.invariant_holds);
             assert!(runtime.policy.invariant(runtime.gateway.state()));
         }
-        assert_eq!(runtime.gateway.state().cycle, Cycle(20));
+        assert_eq!(runtime.gateway.state().cycle(), Cycle(20));
     }
 
     #[test]
     fn repeated_recovery_never_increases_velocity() {
         let mut runtime = runtime(state(6.0, 6.0), 3.0);
-        let mut previous_velocity = runtime.gateway.state().vehicle_velocity.get();
+        let mut previous_velocity = runtime.gateway.state().vehicle_velocity().get();
         for _ in 0..5 {
             let report = runtime.run_cycle().unwrap();
-            let current_velocity = report.receipt.after.vehicle_velocity.get();
+            let current_velocity = report.receipt.after.vehicle_velocity().get();
             assert!(report.used_recovery);
             assert!(current_velocity <= previous_velocity);
             assert!(report.invariant_holds);
@@ -259,7 +259,15 @@ mod tests {
         let report = runtime.run_cycle().unwrap();
         assert!(report.used_recovery);
         assert!(report.invariant_holds);
-        assert!(report.receipt.after.vehicle_velocity.get() < initial_velocity);
+        assert!(report.receipt.after.vehicle_velocity().get() < initial_velocity);
+    }
+
+    #[test]
+    fn invalid_policy_is_rejected_at_cycle_start() {
+        let mut runtime = runtime(state(5.0, 30.0), 1.0);
+        runtime.policy.min_guaranteed_braking = 0.0;
+        let err = runtime.run_cycle().unwrap_err();
+        assert!(err.contains("política inválida"));
     }
 
     struct CounterexampleSynthesizer;

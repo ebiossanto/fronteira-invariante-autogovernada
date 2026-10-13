@@ -33,7 +33,7 @@ impl EffectGateway for P0Gateway {
     ) -> Result<EffectReceipt, &'static str> {
         let cap = self.issuer.issue(d, self.simulator.state(), expires)?;
         let c = cap.consume(self.simulator.state(), now)?;
-        Ok(self.simulator.apply_authorized(c))
+        self.simulator.apply_authorized(c).map_err(Into::into)
     }
     fn state(&self) -> &State {
         self.simulator.state()

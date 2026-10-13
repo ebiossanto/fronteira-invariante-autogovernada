@@ -2,6 +2,27 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.0] — 2026-10-13
+
+### Adicionado
+
+- **Etapa 1 do BUILD_GUIDE concluída: tipos do domínio endurecidos.**
+- `DomainError` com variantes `NonFinite` e `Negative` e conversão para `&'static str`.
+- Unidades tipadas (`Position`, `Velocity`, `Acceleration`, `Seconds`) com construtores que rejeitam `NaN`/infinito e normalizam `-0.0` para `0.0`.
+- `State::new` validado: velocidade do veículo não negativa por construção; velocidade do obstáculo negativa admitida (aproximação, conforme especificação).
+- `ObservationBounds::new` e `Observation::new` com incertezas finitas e não negativas; campos privados com accessors.
+- Desserialização validada para `State`, `Observation`, `ObservationBounds` e unidades (não contorna os construtores).
+- `VehiclePolicy::validate` completo: finitude de todos os parâmetros, positividade exigida, `max_braking ≥ min_guaranteed_braking`, orçamento de prova não nulo.
+- `BoundedObserver::new` com limites validados; `Simulator` reconstrói o estado por `State::new` e propaga `DomainError`.
+- Runtime valida a política no início de cada ciclo (fail-closed).
+- 25 novos testes: domínio (10), política (12), observador (1), simulador (2).
+
+### Alterado
+
+- `VehiclePolicy.reaction_time_s` e `cycle_time_s` agora são `Seconds` (JSON de política permanece compatível).
+- `Simulator::new` recebe `Seconds`; `apply_authorized` retorna `Result<_, DomainError>`.
+- `p0-gateway` mapeia `DomainError` para `&'static str`.
+
 ## [0.4.0] — 2026-10-13
 
 ### Adicionado

@@ -34,14 +34,14 @@ impl CapabilityIssuer for P0Issuer {
         Ok(EffectCapability {
             action,
             state_hash: canonical_hash(s),
-            cycle: s.cycle,
+            cycle: s.cycle(),
             expires,
         })
     }
 }
 impl EffectCapability {
     pub fn consume(self, s: &State, now: LogicalTime) -> Result<ConsumedCapability, &'static str> {
-        if canonical_hash(s) != self.state_hash || s.cycle != self.cycle {
+        if canonical_hash(s) != self.state_hash || s.cycle() != self.cycle {
             return Err("estado mudou");
         }
         if now.0 > self.expires.0 {

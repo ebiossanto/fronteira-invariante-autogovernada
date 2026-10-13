@@ -47,23 +47,20 @@ mod tests {
     use super::*;
 
     fn observation(velocity: f64, distance: f64) -> Observation {
-        Observation {
-            estimated_state: State {
-                vehicle_position: Position::new(0.0).unwrap(),
-                vehicle_velocity: Velocity::new(velocity).unwrap(),
-                obstacle_position: Position::new(distance).unwrap(),
-                obstacle_velocity: Velocity::new(0.0).unwrap(),
-                time: LogicalTime(0),
-                cycle: Cycle(0),
-                mode: Mode::Advanced,
-            },
-            uncertainty: ObservationBounds {
-                position_error: 0.1,
-                velocity_error: 0.1,
-                actuation_error: 0.05,
-            },
-            observed_at: LogicalTime(0),
-        }
+        Observation::new(
+            State::new(
+                Position::new(0.0).unwrap(),
+                Velocity::new(velocity).unwrap(),
+                Position::new(distance).unwrap(),
+                Velocity::new(0.0).unwrap(),
+                LogicalTime(0),
+                Cycle(0),
+                Mode::Advanced,
+            )
+            .unwrap(),
+            ObservationBounds::new(0.1, 0.1, 0.05).unwrap(),
+            LogicalTime(0),
+        )
     }
 
     #[test]

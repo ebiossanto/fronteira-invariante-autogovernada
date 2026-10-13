@@ -27,7 +27,7 @@ pub struct P0ObligationGenerator {
 }
 impl ObligationGenerator for P0ObligationGenerator {
     fn generate(&self, p: &Proposal, policy: &VehiclePolicy) -> Obligation {
-        let state_hash = canonical_hash(&p.observation.estimated_state);
+        let state_hash = canonical_hash(p.observation.estimated_state());
         let action_hash = canonical_hash(&p.action);
         let seed = (state_hash, action_hash, policy.id(), self.model_id);
         Obligation {
@@ -37,8 +37,8 @@ impl ObligationGenerator for P0ObligationGenerator {
             policy_id: policy.id(),
             model_id: self.model_id,
             required_distance: policy.safe_distance(&p.observation),
-            cycle_time_s: policy.cycle_time_s,
-            acceleration_error: p.observation.uncertainty.actuation_error,
+            cycle_time_s: policy.cycle_time_s.get(),
+            acceleration_error: p.observation.uncertainty().actuation_error(),
         }
     }
 }

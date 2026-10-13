@@ -26,6 +26,8 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 ### Qualidade e infraestrutura
 
+- [x] **Etapa 1 do BUILD_GUIDE concluída (v0.5.0):** domínio endurecido — construtores validados em `State`, `Observation`, `ObservationBounds` e unidades; `-0.0` normalizado; desserialização validada; `VehiclePolicy::validate` completo e chamado a cada ciclo; 25 novos testes.
+
 - [x] Primeira verificação real de compilação/execução do workspace (as versões anteriores nunca haviam sido compiladas — validação era apenas estrutural).
 - [x] Código formatado com `rustfmt` (saída de um gerador minificado).
 - [x] `cargo clippy --workspace --all-targets -- -D warnings` sem nenhum warning.
@@ -38,7 +40,7 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 ### P0-Critical (obrigatório antes de P1)
 
-- [ ] **Etapa 1 — Endurecer tipos do domínio:** separar unidades, rejeitar `NaN`/infinito/velocidade negativa nos construtores, `State::new`/`Observation::new`/`Policy::validate` obrigatórios.
+- [x] **Etapa 1 — Endurecer tipos do domínio:** separar unidades, rejeitar `NaN`/infinito/velocidade negativa nos construtores, `State::new`/`Observation::new`/`Policy::validate` obrigatórios. ✅ concluída em 2026-10-13 (v0.5.0): unidades tipadas com validação, `-0.0` normalizado, desserialização validada, `validate()` completo e chamado a cada ciclo.
 - [ ] **Etapa 2 — Aritmética intervalar correta:** tipo `Interval` com arredondamento externo (nunca para dentro), normalização de `-0.0` antes do hash.
 - [ ] **Etapa 3 — Distância mínima intra-ciclo:** avaliar início, fim e ponto crítico interno da trajetória (não apenas extremos).
 - [ ] **Etapa 4 — Recuperabilidade no invariante:** `I(s)` deve exigir que ainda existe trajetória de frenagem segura (`K(s)`), não apenas `d ≥ M0`.
@@ -61,7 +63,7 @@ Este documento é a fonte de verdade do progresso. Atualize-o a cada incremento 
 
 ## 🎯 Próximos passos imediatos (próxima sessão)
 
-1. **Etapa 1 (tipos do domínio)** — é a base de todas as outras: nenhum valor inválido deve sobreviver ao construtor.
+1. **Etapa 2 (aritmética intervalar correta)** — tipo `Interval` com arredondamento externo; é a base da Etapa 3.
 2. Em paralelo, **Etapa 7 (ledger persistente)** é de baixo risco e alto valor para auditoria.
 3. Depois **Etapa 4 (recuperabilidade no invariante)** — é a correção científica mais importante pendente na implementação.
 

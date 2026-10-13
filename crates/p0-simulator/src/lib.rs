@@ -1,43 +1,103 @@
 #![forbid(unsafe_code)]
+//! Simulador: o "mundo físico" do P0. É o único módulo que mantém o estado
+//! verdadeiro, e o atualiza exclusivamente mediante [`ConsumedCapability`].
+//!
+//! Cada transição reconstrói o estado por [`State::new`] (validado); se a
+//! dinâmica produzir um valor inválido (não finito), a aplicação falha em vez
+//! de propagar estado malformado.
 use p0_capability::*;
 use p0_domain::*;
+
 pub struct Simulator {
     state: State,
-    dt: f64,
+    dt: Seconds,
 }
+
 #[derive(Clone, Debug)]
 pub struct EffectReceipt {
     pub before: State,
     pub after: State,
     pub minimum_distance: f64,
 }
+
 impl Simulator {
-    pub fn new(state: State, dt: f64) -> Self {
+    pub fn new(state: State, dt: Seconds) -> Self {
         Self { state, dt }
     }
+
     pub fn state(&self) -> &State {
         &self.state
     }
-    pub fn apply_authorized(&mut self, c: ConsumedCapability) -> EffectReceipt {
+
+    pub fn apply_authorized(
+        &mut self,
+        c: ConsumedCapability,
+    ) -> Result<EffectReceipt, DomainError> {
         let b = self.state.clone();
+        let dt = self.dt.get();
         let a = c.action.acceleration().get();
-        let v = b.vehicle_velocity.get();
-        let nv = (v + a * self.dt).max(0.0);
-        self.state.vehicle_position =
-            Position::new(b.vehicle_position.get() + v * self.dt + 0.5 * a * self.dt * self.dt)
-                .unwrap();
-        self.state.vehicle_velocity = Velocity::new(nv).unwrap();
-        self.state.obstacle_position =
-            Position::new(b.obstacle_position.get() + b.obstacle_velocity.get() * self.dt).unwrap();
-        self.state.time = LogicalTime(b.time.0 + (self.dt * 1e9) as u64);
-        self.state.cycle = Cycle(b.cycle.0 + 1);
-        let a = self.state.clone();
-        let md = (b.obstacle_position.get() - b.vehicle_position.get())
-            .min(a.obstacle_position.get() - a.vehicle_position.get());
-        EffectReceipt {
+        let v = b.vehicle_velocity().get();
+        let nv = (v + a * dt).max(0.0);
+        let next = State::new(
+            Position::new(b.vehicle_position().get() + v * dt + 0.5 * a * dt * dt)?,
+            Velocity::new(nv)?,
+            Position::new(b.obstacle_position().get() + b.obstacle_velocity().get() * dt)?,
+            b.obstacle_velocity(),
+            LogicalTime(b.time().0 + (dt * 1e9) as u64),
+            Cycle(b.cycle().0 + 1),
+            b.mode(),
+        )?;
+        let minimum_distance = (b.obstacle_position().get() - b.vehicle_position().get())
+            .min(next.obstacle_position().get() - next.vehicle_position().get());
+        self.state = next.clone();
+        Ok(EffectReceipt {
             before: b,
-            after: a,
-            minimum_distance: md,
-        }
+            after: next,
+            minimum_distance,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p0_domain::Acceleration;
+
+    fn simulator(velocity: f64, distance: f64) -> Simulator {
+        let state = State::new(
+            Position::new(0.0).unwrap(),
+            Velocity::new(velocity).unwrap(),
+            Position::new(distance).unwrap(),
+            Velocity::new(0.0).unwrap(),
+            LogicalTime(0),
+            Cycle(0),
+            Mode::Advanced,
+        )
+        .unwrap();
+        Simulator::new(state, Seconds::new(0.05).unwrap())
+    }
+
+    #[test]
+    fn advance_rebuilds_valid_state_and_increments_cycle() {
+        let mut sim = simulator(5.0, 30.0);
+        let consumed = ConsumedCapability {
+            action: Action::new(Acceleration::new(-8.0).unwrap()),
+        };
+        let receipt = sim.apply_authorized(consumed).unwrap();
+        assert_eq!(receipt.after.cycle(), Cycle(1));
+        // Frenagem de 8 m/s² por 0,05 s: 5.0 → 4.6 m/s (nunca negativa).
+        assert!((receipt.after.vehicle_velocity().get() - 4.6).abs() < 1e-12);
+        assert!(receipt.minimum_distance >= 30.0 - 0.25);
+        assert_eq!(sim.state(), &receipt.after);
+    }
+
+    #[test]
+    fn velocity_is_clamped_at_zero() {
+        let mut sim = simulator(0.1, 30.0);
+        let consumed = ConsumedCapability {
+            action: Action::new(Acceleration::new(-8.0).unwrap()),
+        };
+        let receipt = sim.apply_authorized(consumed).unwrap();
+        assert_eq!(receipt.after.vehicle_velocity().get(), 0.0);
     }
 }
